@@ -44498,6 +44498,17 @@ class VFXManager {
     this.perilSprite.material.needsUpdate = true;
     this.perilTarget.copy(worldPos);
     this.perilTimer = 0.85;
+    this.persistentDeathblow = isDeathblow;
+  }
+
+  updatePersistentDeathblow(worldPos, active) {
+    this.persistentDeathblow = active;
+    if (active && worldPos) {
+      this.perilSprite.material.map = this.textures.deathblowTex;
+      this.perilTarget.copy(worldPos);
+    } else if (!active && this.perilTimer <= 0) {
+      this.perilSprite.material.opacity = 0;
+    }
   }
 
   spawnSparks(origin, count = 28, colorHex = 0xffcc66, speedScale = 1.0) {
@@ -44689,8 +44700,13 @@ class VFXManager {
       ph.mesh.scale.multiplyScalar(1 + dt * 0.35);
     }
 
-    // 5. Update Perilous '危' sprite animation
-    if (this.perilTimer > 0) {
+    // 5. Update Perilous '危' or persistent '滅' Deathblow target sprite
+    if (this.persistentDeathblow) {
+      this.perilSprite.position.copy(this.perilTarget);
+      const pulse = 2.35 + Math.sin(performance.now() * 0.012) * 0.28;
+      this.perilSprite.scale.set(pulse, pulse, 1);
+      this.perilSprite.material.opacity = 0.92;
+    } else if (this.perilTimer > 0) {
       this.perilTimer -= dt;
       const t = Math.max(0, this.perilTimer / 0.85);
       this.perilSprite.position.copy(this.perilTarget);
@@ -46757,6 +46773,10 @@ function executeMeleeStrikeCheck(player, boss, arena, reach, dmg, postureDmg, ca
     const dirNorm = toBoss.setY(0).normalize();
     if (flatDist < 2.2 || fwd.dot(dirNorm) > 0.15) {
       player.attackHasHit = true;
+      if (boss.deathblowReady && boss.stateTimer > 0.16) {
+        player.performDeathblowLunge(boss, callbacks);
+        return;
+      }
       player.aether = Math.min(player.maxAether, player.aether + 12);
       player.addComboHit(1);
 
@@ -46848,6 +46868,26 @@ class PlayerController {
     if (this.comboCount >= 3) return 'B';
     if (this.comboCount >= 1) return 'C';
     return '';
+  }
+
+  performDeathblowLunge(boss, callbacks) {
+    this.vfx.spawnPhantomAfterimage(this.position, this.rotationY, 0xffcf70);
+    const offsetDir = this.position.clone().sub(boss.position).setY(0);
+    if (offsetDir.lengthSq() < 0.01) offsetDir.set(0, 0, 1);
+    offsetDir.normalize().multiplyScalar(2.6);
+
+    this.position.copy(boss.position).add(offsetDir);
+    this.position.y = 0;
+    this.airborne = false;
+    this.rotationY = Math.atan2(boss.position.x - this.position.x, boss.position.z - this.position.z);
+    this.queuedCombo = false;
+    this.state = 'ATTACK';
+    this.stateTimer = 0;
+    this.stateDuration = 0.48;
+    this.comboIndex = 2;
+    this.attackHasHit = true;
+    this.addComboHit(5);
+    boss.executeDeathblow(callbacks);
   }
 
   triggerSkill(skillIndex, boss, callbacks) {
@@ -47073,18 +47113,16 @@ class PlayerController {
     }
 
     // Light/Combo Attack OR Shinobi Deathblow Execution! (Left Mouse / 'J')
-    if (input.consumeJustPressed('attack') && this.state !== 'STAGGER') {
-      // Check if Boss is staggered & ready for Shinobi Deathblow ('滅')!
-      if (boss && boss.active && boss.deathblowReady) {
-        const dist = Math.hypot(boss.position.x - this.position.x, boss.position.z - this.position.z);
-        if (dist < 7.2) {
-          this.position.copy(boss.position).add(new Vector3(0, 0, 2.8));
-          this.rotationY = Math.atan2(boss.position.x - this.position.x, boss.position.z - this.position.z);
-          boss.executeDeathblow(callbacks);
-          return;
-        }
+    const pressedAttack = input.consumeJustPressed('attack');
+    if (pressedAttack && boss && boss.active && boss.deathblowReady) {
+      const dist = Math.hypot(boss.position.x - this.position.x, boss.position.z - this.position.z);
+      if (dist < 22.0) {
+        this.performDeathblowLunge(boss, callbacks);
+        return;
       }
+    }
 
+    if (pressedAttack && this.state !== 'STAGGER') {
       if (this.state === 'ATTACK') {
         this.queuedCombo = true;
       } else if (this.state !== 'SKILL') {
@@ -47122,6 +47160,10 @@ class PlayerController {
       if (this.stateTimer >= this.stateDuration) {
         if (this.queuedCombo) {
           this.queuedCombo = false;
+          if (boss && boss.active && boss.deathblowReady) {
+            this.performDeathblowLunge(boss, callbacks);
+            return;
+          }
           this._startComboSlash(boss);
         } else {
           this.state = 'IDLE';
@@ -47262,6 +47304,7 @@ class BossController {
     this.deathblowReady = false;
     this.trail.setColor(0xff8e36);
     this.rig.root.visible = true;
+    this.vfx.updatePersistentDeathblow(null, false);
   }
 
   awaken() {
@@ -47273,6 +47316,11 @@ class BossController {
 
   takeDamage(dmg, postureDmg, callbacks) {
     if (!this.active || this.dead || this.state === 'TRANSITION') return;
+    // If Boss is already kneeling in Deathblow state and hit by a follow-up strike, execute immediately!
+    if (this.deathblowReady && this.stateTimer > 0.16) {
+      this.executeDeathblow(callbacks);
+      return;
+    }
     this.rig.triggerHitFlash();
     this.hp = Math.max(0, this.hp - dmg);
     this.applyPostureDamage(postureDmg, callbacks);
@@ -47295,17 +47343,19 @@ class BossController {
     this.state = 'DEATHBLOW_READY';
     this.attackType = 'NONE';
     this.stateTimer = 0;
-    this.stateDuration = 5.0; // 5s window to land cinematic Shinobi Execution!
+    this.stateDuration = 8.0; // Generous 8s window to land cinematic Shinobi Execution!
     this.airborneY = 0;
 
-    this.vfx.showPerilSign(this.position.clone().setY(3.4), true);
+    this.vfx.showPerilSign(this.position.clone().setY(2.8), true);
     this.vfx.spawnShockwave(this.position, 0xff3030, 8.5, 0.5);
     this.audio.playPerilWarning();
-    callbacks.onBanner?.('架勢擊破！近身按左鍵發動「滅・處決」', 'deathblow');
+    callbacks.onBanner?.('架勢擊破！按左鍵或 J 發動「滅・處決」', 'deathblow');
   }
 
   executeDeathblow(callbacks) {
+    if (!this.deathblowReady) return;
     this.deathblowReady = false;
+    this.vfx.updatePersistentDeathblow(null, false);
     this.audio.playDeathblow();
     this.cam.startCutscene('DEATHBLOW', 1.45);
     this.cam.addTrauma(0.95);
@@ -47378,9 +47428,11 @@ class BossController {
     // Staggered Deathblow Window State
     if (this.state === 'DEATHBLOW_READY') {
       this.stateTimer += dt;
+      this.vfx.updatePersistentDeathblow(this.position.clone().setY(2.8), true);
       if (this.stateTimer >= this.stateDuration) {
         // Player missed execution window -> Boss recovers partial posture & small HP!
         this.deathblowReady = false;
+        this.vfx.updatePersistentDeathblow(null, false);
         this.posture = Math.floor(this.maxPosture * 0.55);
         if (this.hp <= 0) this.hp = Math.floor(this.maxHp * 0.18);
         this.state = 'STALK';
@@ -47680,10 +47732,11 @@ class InputManager {
       }
     });
 
-    this.canvas.addEventListener('mousedown', (e) => {
+    window.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
+      if (e.target !== this.canvas && e.target.closest('button, select')) return;
       // Request pointer lock on desktop canvas click for true 3A third-person mouse camera
-      if (!this.pointerLocked && window.matchMedia('(pointer: fine)').matches) {
+      if (!this.pointerLocked && e.target === this.canvas && window.matchMedia('(pointer: fine)').matches) {
         this.canvas.requestPointerLock?.();
       }
 
@@ -48167,7 +48220,8 @@ class EclipseOfAetherGame {
 
     // Clickable skill cards ('⚡ 發動技能')
     [0, 1, 2].forEach((idx) => {
-      document.getElementById(`skill-card-${idx + 1}`)?.addEventListener('click', () => {
+      document.getElementById(`skill-card-${idx + 1}`)?.addEventListener('click', (e) => {
+        e.currentTarget.blur?.();
         if (!this.started || this.cameraDirector.photoMode) return;
         this.player.triggerSkill(idx, this.boss, this.callbacks);
       });
