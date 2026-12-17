@@ -46382,7 +46382,7 @@ class AudioEngine {
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.value = 680;
-      const sg = ctx.createGain();
+      const sg = this.ctx.createGain();
       sg.gain.setValueAtTime(vol * 0.45, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
       snap.connect(bp);
@@ -47737,7 +47737,7 @@ class InputManager {
       if (e.target !== this.canvas && e.target.closest('button, select')) return;
       // Request pointer lock on desktop canvas click for true 3A third-person mouse camera
       if (!this.pointerLocked && e.target === this.canvas && window.matchMedia('(pointer: fine)').matches) {
-        this.canvas.requestPointerLock?.();
+        Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {});
       }
 
       if (e.button === 0) {
