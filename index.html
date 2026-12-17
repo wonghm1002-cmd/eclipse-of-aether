@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>蝕日神骸：零號審判｜ECLIPSE OF AETHER</title>
+  <script type="module" crossorigin src="./assets/index-CiVR401F.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bozf1lAq.css">
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 1. 啟動烘焙載入畫面 -->
+  <div id="loading-screen" class="fullscreen-overlay">
+    <img src="./assets/textures/title_emblem.jpg" alt="蝕日神骸徽章" class="loading-crest" />
+    <div class="title-eyebrow">ASTRAL ENGINE INITIALIZING</div>
+    <div class="loading-bar-track"><div id="loading-bar-fill"></div></div>
+    <div id="loading-status-text">正在初始化 Rapier3D 物理世界與 HDR 著色器管線…</div>
+  </div>
+
+  <!-- 2. 實時 3D 背景主標題畫面 -->
+  <div id="title-screen" class="fullscreen-overlay hidden">
+    <div class="title-card">
+      <img src="./assets/textures/title_emblem.jpg" alt="蝕日神骸紋章" class="title-emblem" />
+      <div class="title-eyebrow">SINGLE-PLAYER MYTHIC ACTION SHOWCASE</div>
+      <h1 class="title-main">蝕日神骸：零號審判</h1>
+      <div class="title-sub">ECLIPSE OF AETHER : PROTOCOL ZERO</div>
+
+      <div class="controls-grid">
+        <div><kbd>W A S D</kbd>移動 ／ 自由探索</div>
+        <div><kbd>左鍵</kbd> / <kbd>J</kbd>四段連斬 ／ 滅・處決</div>
+        <div><kbd>右鍵</kbd> / <kbd>F</kbd>防禦 ／ 160ms 精準彈刀</div>
+        <div><kbd>Shift</kbd>完美閃避（時空凝滯）／ 識破突刺</div>
+        <div><kbd>Space</kbd>跳躍躲橫掃 ／ 空中踏頭反擊</div>
+        <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>⚡ 發動技能（三大星蝕戰技）</div>
+        <div><kbd>R</kbd>飲用星露聖瓶　<kbd>Tab</kbd>鎖定首領</div>
+        <div><kbd>P</kbd>自由鏡頭拍照模式（定格刀光火星）</div>
+      </div>
+
+      <button id="btn-start-game" class="gold-cta-btn">踏入星環神殿</button>
+    </div>
+  </div>
+
+  <!-- 3. 戰鬥與探索電影級 HUD -->
+  <div id="combat-hud" class="hidden">
+    <!-- 右上角畫質、音效、鎖定與拍照工具列 -->
+    <div class="top-utility-bar">
+      <span id="fps-counter" class="hud-chip-btn">60 FPS</span>
+      <button id="lockon-status-badge" class="hud-chip-btn">🔓 自由視角 (Tab)</button>
+      <select id="quality-select" class="hud-select" aria-label="畫質設定">
+        <option value="ultra" selected>畫質：極致 HDR</option>
+        <option value="high">畫質：高幀平衡</option>
+        <option value="performance">畫質：流暢優先</option>
+      </select>
+      <button id="btn-toggle-audio" class="hud-chip-btn">🔊 交響音效</button>
+      <button id="btn-photo-mode" class="hud-chip-btn">📷 拍照模式 (P)</button>
+    </div>
+
+    <!-- 序幕星環迴廊熱身提示 -->
+    <div id="prologue-guidance" class="prologue-guidance">
+      ✦ 星環迴廊：可先向右側「星銅機關傀儡」試劍及練習戰技，穿過前方星門即喚醒神殿首領 ✦
+    </div>
+
+    <!-- 首領頂部血條與雙向對稱架勢槽 -->
+    <div id="boss-hud-panel" class="boss-hud-panel hidden">
+      <div class="boss-header-row">
+        <img src="./assets/textures/boss_crest.jpg" alt="首領紋章" class="boss-crest-icon" />
+        <div>
+          <div id="boss-name-label">星環守望者・阿斯忒里俄斯</div>
+          <div id="boss-subtitle-label">ASTERIOS, WARDEN OF THE ASTRAL RING</div>
+        </div>
+        <div class="phase-diamonds">
+          <span id="phase-gem-1" class="phase-gem active"></span>
+          <span id="phase-gem-2" class="phase-gem active"></span>
+        </div>
+      </div>
+      <div class="boss-posture-track" title="首領架勢槽（彈刀／識破／踏頭可迅速擊破）">
+        <div id="boss-posture-left"></div>
+        <div id="boss-posture-right"></div>
+      </div>
+      <div class="boss-hp-track">
+        <div id="boss-hp-fill"></div>
+      </div>
+    </div>
+
+    <!-- 中央戰術提示橫幅（精準彈刀／危／識破／時空凝滯） -->
+    <div id="tactical-banner" class="tactical-banner"></div>
+
+    <!-- 右側連擊風格評級 -->
+    <div id="combo-rank-box" class="combo-rank-box hidden">
+      <div id="combo-rank-letter">S</div>
+      <div id="combo-hits-label">10 連擊</div>
+    </div>
+
+    <!-- 左下角零號審判官狀態面板 -->
+    <div class="hero-status-panel">
+      <div class="hero-title-row">
+        <span>零號審判官　<small id="hero-hp-text">1000 / 1000</small></span>
+        <span class="flask-pill">🧪 聖瓶 <strong id="flask-count">5</strong> (R)</span>
+      </div>
+      <div class="gauge-row" title="生命值">
+        <div class="gauge-track"><div id="hero-hp-fill"></div></div>
+      </div>
+      <div class="gauge-row" title="耐力值">
+        <div class="gauge-track thin"><div id="hero-stamina-fill"></div></div>
+      </div>
+      <div class="gauge-row" title="星蝕能量（供發動技能消耗）">
+        <div class="gauge-track thin"><div id="hero-aether-fill"></div></div>
+      </div>
+      <div class="gauge-row" title="自身架勢負荷">
+        <div class="gauge-track thin"><div id="hero-posture-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- 下方置中三大星蝕戰技卡組（統一採用 ⚡ 發動技能） -->
+    <div class="skills-deck">
+      <button id="skill-card-1" class="skill-card ready">
+        <div class="skill-top"><span>[1] 月影連舞</span><small>25 星能</small></div>
+        <div id="skill-cd-1" class="skill-action-tag">⚡ 發動技能</div>
+      </button>
+      <button id="skill-card-2" class="skill-card ready">
+        <div class="skill-top"><span>[2] 星隕破軍</span><small>35 星能</small></div>
+        <div id="skill-cd-2" class="skill-action-tag">⚡ 發動技能</div>
+      </button>
+      <button id="skill-card-3" class="skill-card ready">
+        <div class="skill-top"><span>[3] 次元絕閃</span><small>60 星能</small></div>
+        <div id="skill-cd-3" class="skill-action-tag">⚡ 發動技能</div>
+      </button>
+    </div>
+
+    <!-- 手機／iPad 雙搖桿觸控支援層 -->
+    <div class="touch-controls-layer">
+      <div id="touch-stick-zone" class="touch-stick-zone">
+        <div id="touch-stick-knob"></div>
+      </div>
+      <div class="touch-action-cluster">
+        <button id="touch-btn-attack" class="touch-btn">斬擊</button>
+        <button id="touch-btn-parry" class="touch-btn">彈刀</button>
+        <button id="touch-btn-dash" class="touch-btn">閃避</button>
+        <button id="touch-btn-jump" class="touch-btn">跳躍</button>
+        <button id="touch-btn-heal" class="touch-btn">聖瓶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Photo Mode 自由鏡頭拍照控制列 -->
+  <div id="photo-mode-bar" class="photo-mode-bar hidden">
+    <span>📷 <strong>自由鏡頭拍照模式</strong>｜<kbd>WASD</kbd> + <kbd>滑鼠</kbd> 飛行運鏡｜<kbd>Space/Q</kbd> 升降</span>
+    <button id="btn-photo-clean" class="hud-chip-btn">隱藏提示純淨截圖 (H)</button>
+    <button id="btn-photo-exit" class="hud-chip-btn">返回戰鬥 (P)</button>
+  </div>
+
+  <!-- 5. 討伐結算／重戰面板 -->
+  <div id="endgame-modal" class="fullscreen-overlay hidden">
+    <div class="title-card">
+      <div class="title-eyebrow">SANCTUARY CHRONICLE</div>
+      <h2 id="endgame-title" class="title-main">神骸討伐完成・日蝕歸位</h2>
+      <div id="endgame-subtitle" class="title-sub">ECLIPSE RESTORED</div>
+      <div id="endgame-stats" class="stats-grid"></div>
+      <button id="btn-replay-boss" class="gold-cta-btn">再次挑戰神殿首領</button>
+    </div>
+  </div>
+
+</body>
+</html>
